@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -226,6 +227,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnTerminal.setOnClickListener {
             startActivity(Intent(this, TerminalActivity::class.java))
         }
+        binding.btnPortCheck.setOnClickListener { showPortCheck() }
         binding.btnDoctor.setOnClickListener { confirmDoctor(fix = false) }
         binding.btnDoctorFix.setOnClickListener { confirmDoctor(fix = true) }
         binding.btnUninstall.setOnClickListener { confirmUninstall() }
@@ -299,6 +301,8 @@ class MainActivity : AppCompatActivity() {
         val doctorVisibility =
             if (doctorAvailable) android.view.View.VISIBLE else android.view.View.GONE
         binding.btnTerminal.visibility = doctorVisibility
+        binding.btnPortCheck.visibility = doctorVisibility
+        binding.btnPortCheck.isEnabled = !busy
         binding.btnDoctor.visibility = doctorVisibility
         binding.btnDoctorFix.visibility = doctorVisibility
         binding.btnDoctor.isEnabled = !busy
@@ -309,6 +313,50 @@ class MainActivity : AppCompatActivity() {
         if (state.ready && !setupPanelPinned) {
             installed = true
             showWebUi("http://127.0.0.1:${Constants.WEBUI_PORT}")
+        }
+    }
+
+    /**
+     * Port-occupancy panel: who holds 8787/8788 right now, and a one-tap fix
+     * (root kill of leftover runtime + restart) when something stale is squatting
+     * on the WebUI port.
+     */
+    private fun showPortCheck() {
+        val progress = AlertDialog.Builder(this)
+            .setTitle(R.string.port_check_title)
+            .setMessage(R.string.port_check_running)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        progress.show()
+
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                try {
+                    val states = PortDoctor.inspect()
+                    PortDoctor.report(states) to states.any { it.occupied }
+                } catch (t: Throwable) {
+                    ("Port inspection failed: ${t.message}") to false
+                }
+            }
+            progress.dismiss()
+            val (text, occupied) = outcome
+            SetupState.appendLog("[port-check]\n$text\n")
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(R.string.port_check_title)
+                .setMessage(text)
+                .setPositiveButton(
+                    if (occupied) R.string.port_check_restart else R.string.port_check_close
+                ) { _, _ ->
+                    if (occupied) {
+                        ProotService.start(this@MainActivity, ProotService.ACTION_RESTART)
+                        Toast.makeText(
+                            this@MainActivity,
+                            R.string.port_check_killed,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                .show()
         }
     }
 

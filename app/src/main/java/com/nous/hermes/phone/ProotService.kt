@@ -13,6 +13,8 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Executors
 
@@ -53,6 +55,7 @@ class ProotService : Service() {
             ACTION_START -> worker.execute { startGateway() }
             ACTION_UPDATE_HERMES -> worker.execute { runUpdate(hermes = true) }
             ACTION_UPDATE_WEBUI -> worker.execute { runUpdate(hermes = false) }
+            ACTION_RESTART -> worker.execute { restartRuntime() }
             ACTION_DOCTOR -> {
                 val fix = intent?.getBooleanExtra(EXTRA_FIX, false) ?: false
                 worker.execute { runDoctor(fix) }
@@ -112,6 +115,14 @@ class ProotService : Service() {
         }
     }
 
+    /** Kill whatever holds our ports (root) and bring the runtime back up. */
+    @Synchronized
+    private fun restartRuntime() {
+        uninstalling = false
+        stopEverything()
+        startGateway()
+    }
+
     private fun runDoctor(fix: Boolean) {
         try {
             updateNotification(if (fix) "Running hermes doctor --fix…" else "Running hermes doctor…", -1)
@@ -165,6 +176,9 @@ class ProotService : Service() {
             try { RootfsManager.installScripts(applicationContext) } catch (t: Throwable) {
                 Log.w(TAG, "script refresh failed: ${t.message}")
             }
+            // An orphaned runtime from a previous session keeps the WebUI port
+            // bound; kill it (and wait for the port) before we start a new one.
+            cleanupStaleRuntime()
             val token = ControlServer.ensureToken(applicationContext)
             controlServer = ControlServer(Constants.CONTROL_PORT, token).also { it.start() }
 
@@ -195,6 +209,48 @@ class ProotService : Service() {
             SetupState.fail("Start failed", t)
             updateNotification("Start failed: ${t.message}", -1)
         }
+    }
+
+    /**
+     * Root-kill runtime processes orphaned by a previous app session, then wait
+     * (bounded) until the WebUI/control ports are actually released.
+     *
+     * Known failure this prevents: an orphaned hermes-webui keeps
+     * 127.0.0.1:8787 bound, the fresh server exits with
+     * `OSError: [Errno 98] Address already in use`, and the UI reports
+     * "WebUI did not become ready in time" even though everything else is fine.
+     */
+    private fun cleanupStaleRuntime() {
+        killStaleRuntime()
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            if (!portInUse(Constants.WEBUI_PORT) && !portInUse(Constants.CONTROL_PORT)) return
+            Thread.sleep(500)
+        }
+        SetupState.appendLog(
+            "warning: port ${Constants.WEBUI_PORT}/${Constants.CONTROL_PORT} still busy after cleanup"
+        )
+    }
+
+    /** Runs the shipped kill-stale-hermes.sh as root (deployed by installScripts). */
+    private fun killStaleRuntime() {
+        try {
+            val script = "${Constants.SCRIPTS_DIR}/${Constants.SCRIPT_KILL_STALE}"
+            val r = RootShell.exec("sh ${ShellUtils.shellQuote(script)}", 30_000)
+            r.output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }
+                .forEach { line ->
+                    Log.i(TAG, "stale: $line")
+                    SetupState.appendLog(line)
+                }
+        } catch (t: Throwable) {
+            Log.w(TAG, "stale runtime cleanup failed: ${t.message}")
+        }
+    }
+
+    private fun portInUse(port: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 500); true }
+    } catch (_: Throwable) {
+        false
     }
 
     private fun markReadyWhenHealthy() {
@@ -237,6 +293,10 @@ class ProotService : Service() {
         gatewayStarted = false
         controlServer?.stop()
         controlServer = null
+        // destroy() only kills the local `su` wrapper: the sh/proot/python
+        // children inside the rootfs survive as init-reparented root processes
+        // (and keep the WebUI port bound). Kill them explicitly.
+        killStaleRuntime()
         RootShell.close()
     }
 
@@ -280,6 +340,7 @@ class ProotService : Service() {
         const val ACTION_SETUP = "com.nous.hermes.phone.action.SETUP"
         const val ACTION_START = "com.nous.hermes.phone.action.START"
         const val ACTION_STOP = "com.nous.hermes.phone.action.STOP"
+        const val ACTION_RESTART = "com.nous.hermes.phone.action.RESTART"
         const val ACTION_UPDATE_HERMES = "com.nous.hermes.phone.action.UPDATE_HERMES"
         const val ACTION_UPDATE_WEBUI = "com.nous.hermes.phone.action.UPDATE_WEBUI"
         const val ACTION_UNINSTALL = "com.nous.hermes.phone.action.UNINSTALL"

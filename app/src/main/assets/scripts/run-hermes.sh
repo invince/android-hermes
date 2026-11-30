@@ -15,6 +15,10 @@ export PROOT_TMP_DIR=$BASE/tmp
 
 mkdir -p "$BASE/tmp" "$BASE/hermes-home" "$LOG"
 
+# Kill runtime processes orphaned by a previous app session: an orphaned
+# hermes-webui keeps $PORT bound and makes this start die with EADDRINUSE.
+[ -x "$BASE/scripts/kill-stale-hermes.sh" ] && "$BASE/scripts/kill-stale-hermes.sh"
+
 # Android policy routing can hide the default route from non-fwmark processes
 # (reproducible in QEMU/slirp VMs; harmless no-op when a main-table default
 # already exists, e.g. on a real phone). Table id follows netd's 1000+ifindex.

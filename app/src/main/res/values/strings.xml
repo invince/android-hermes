@@ -27,6 +27,15 @@
     <string name="terminal_clear">Clear</string>
     <string name="terminal_ready">root@hermes:%1$s</string>
     <string name="terminal_running">Running · root@hermes:%1$s</string>
+    <string name="btn_port_check">Check port usage (8787/8788)</string>
+    <string name="port_check_title">Port usage</string>
+    <string name="port_check_running">Checking ports…</string>
+    <string name="port_check_free">Port %1$d: free</string>
+    <string name="port_check_busy">Port %1$d: OCCUPIED</string>
+    <string name="port_check_kill">Kill holders &amp; restart</string>
+    <string name="port_check_restart">Restart runtime</string>
+    <string name="port_check_close">Close</string>
+    <string name="port_check_killed">Cleanup requested. The runtime will restart.</string>
     <string name="btn_doctor">Run Hermes Doctor</string>
     <string name="btn_doctor_fix">Auto-fix (doctor --fix)</string>
     <string name="doctor_title">Hermes Doctor</string>

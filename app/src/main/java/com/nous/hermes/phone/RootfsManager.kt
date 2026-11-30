@@ -226,7 +226,8 @@ object RootfsManager {
         val names = listOf(
             Constants.SCRIPT_RUN, Constants.SCRIPT_INSTALL,
             Constants.SCRIPT_VERIFY, Constants.SCRIPT_WEBUI,
-            Constants.SCRIPT_DOCTOR
+            Constants.SCRIPT_DOCTOR, Constants.SCRIPT_KILL_STALE,
+            Constants.SCRIPT_PORT_HOLDERS
         )
         for (name in names) {
             val hermesUrl = context.getSharedPreferences(Constants.PREFS, Context.MODE_PRIVATE)
